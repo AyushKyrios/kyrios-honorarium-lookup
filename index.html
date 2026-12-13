@@ -411,6 +411,7 @@ window.APP_CONFIG = {
     {
       label:    "Team Aamir",
       dotClass: "aamir",
+      lead:     "Aamir",
       color:    "#4A6CF0",
       legacy:   true,   // old team sheet — being wrapped up
       driveId:  "b!8SpAeFIIEUuEuyguwRIZ_nA8wWubwvZKnB9xyFGd-jOTpqk5hxDcRZ4f9x7xM9dZ",
@@ -425,6 +426,7 @@ window.APP_CONFIG = {
     {
       label:    "Team Ajay",
       dotClass: "ajay",
+      lead:     "Ajay",
       color:    "#15803D",
       legacy:   true,   // old team sheet — being wrapped up
       driveId:  "b!8SpAeFIIEUuEuyguwRIZ_nA8wWubwvZKnB9xyFGd-jOTpqk5hxDcRZ4f9x7xM9dZ",
@@ -439,6 +441,7 @@ window.APP_CONFIG = {
     {
       label:    "EM Gurgaon",
       dotClass: "em",
+      lead:     "Tanvi",
       color:    "#6D28D9",
       legacy:   true,   // old team sheet — being wrapped up
       driveId:  "b!8SpAeFIIEUuEuyguwRIZ_nA8wWubwvZKnB9xyFGd-jOTpqk5hxDcRZ4f9x7xM9dZ",
@@ -446,6 +449,7 @@ window.APP_CONFIG = {
       legend: [
         { color: "#00B050", label: "Processed" },
         { color: "#4472C4", label: "No project code" },
+        { color: "#00B0F0", label: "No project code" },   // light blue actually used in the sheet
         { color: "#FF0000", label: "Not in Kyrios / fake / fraud / unemployed" },
         { color: null,      label: "Pending" }
       ]
@@ -537,12 +541,19 @@ async function fetchAndParseSheet(driveId, itemId) {
     ? resolveAllSheetPaths(await relsFile.async('text'))
     : ['xl/worksheets/sheet1.xml'];
 
+  // Tab names (e.g. "Dec 2026") so exports can say exactly where a row lives
+  const wbFile  = zip.file('xl/workbook.xml');
+  const tabNames = (wbFile && relsFile)
+    ? sheetTabNames(await wbFile.async('text'), await relsFile.async('text'))
+    : {};
+
   let allRecords = [];
   for (const sheetPath of sheetPaths) {
     const shFile = zip.file(sheetPath);
     if (!shFile) continue;
     const rows = parseSheetXml(await shFile.async('text'), sharedStrings, styleColors);
     const recs = buildRecords(rows);
+    recs.forEach(r => { r.tab = tabNames[sheetPath] || ''; });
     console.log(`[${sheetPath}] ${rows.length} rows → ${recs.length} records`);
     allRecords = allRecords.concat(recs);
   }
@@ -577,14 +588,38 @@ function parseStyleColors(xml) {
     const fg = pf.querySelector('fgColor');
     if (!fg) return null;
     const rgb = fg.getAttribute('rgb'), indexed = fg.getAttribute('indexed');
-    if (rgb && rgb.length === 8) return '#' + rgb.slice(2).toUpperCase();
-    if (indexed !== null) return INDEXED[parseInt(indexed)] || null;
+    if (rgb && rgb.length === 8) {
+      const hex = '#' + rgb.slice(2).toUpperCase();
+      return hex === '#FFFFFF' ? null : hex;   // solid white = uncoloured (yet to process)
+    }
+    if (indexed !== null) {
+      const hex = INDEXED[parseInt(indexed)] || null;
+      return hex === '#FFFFFF' ? null : hex;
+    }
     return null;
   });
   return Array.from(doc.querySelectorAll('cellXfs > xf')).map(xf => {
     const fid = parseInt(xf.getAttribute('fillId') || '0');
     return fills[fid] || null;
   });
+}
+
+// Map worksheet path (xl/worksheets/sheetN.xml) → visible tab name
+function relTargetToPath(t) {
+  if (t.startsWith('/')) return t.slice(1);
+  return t.startsWith('xl/') ? t : 'xl/' + t;
+}
+function sheetTabNames(workbookXml, relsXml) {
+  const rels = {};
+  new DOMParser().parseFromString(relsXml, 'text/xml').querySelectorAll('Relationship')
+    .forEach(r => { rels[r.getAttribute('Id')] = relTargetToPath(r.getAttribute('Target') || ''); });
+  const names = {};
+  new DOMParser().parseFromString(workbookXml, 'text/xml').querySelectorAll('sheet')
+    .forEach(sh => {
+      const path = rels[sh.getAttribute('r:id')];
+      if (path) names[path] = sh.getAttribute('name') || '';
+    });
+  return names;
 }
 
 function resolveAllSheetPaths(relsXml) {
@@ -611,7 +646,8 @@ function parseSheetXml(xml, sharedStrings, styleColors) {
   const rows = [];
   for (const rowEl of doc.querySelectorAll('row')) {
     const cells = Array.from(rowEl.querySelectorAll('c'));
-    if (!cells.length) { rows.push({ values: [], rowColor: null }); continue; }
+    const rowNum = parseInt(rowEl.getAttribute('r')) || null;   // Excel row number, for exports
+    if (!cells.length) { rows.push({ values: [], rowColor: null, rowNum }); continue; }
     const lastRef  = cells[cells.length - 1].getAttribute('r') || 'A1';
     const lastCol  = lastRef.match(/[A-Z]+/)?.[0] || 'A';
     const colCount = colToIndex(lastCol) + 1;
@@ -633,7 +669,7 @@ function parseSheetXml(xml, sharedStrings, styleColors) {
       if (cidx < colCount) values[cidx] = String(val);
       if (!rowColor && styleColors[sIdx]) rowColor = styleColors[sIdx];
     }
-    rows.push({ values, rowColor });
+    rows.push({ values, rowColor, rowNum });
   }
   return rows;
 }
@@ -676,6 +712,18 @@ const COL_MAP = {
 // Lower-case and collapse whitespace (incl. line breaks inside wrapped header cells)
 function normHeader(c) { return String(c).replace(/\s+/g, ' ').trim().toLowerCase(); }
 
+// Header → field, including variants seen in real tabs:
+// "Date ('1-Feb-2026)", "Date format - according to …", "Amount in" (USD),
+// "Designation/Specialty", "SNo", "Sr. No."
+function colField(h) {
+  if (COL_MAP[h]) return COL_MAP[h];
+  if (/^date\b/.test(h))                return 'date';
+  if (h === 'amount in')                 return 'amountUSD';
+  if (/^designation\b/.test(h))         return 'designation';
+  if (/^(sno|sr\.? ?no\.?|s\.? ?no\.?)$/.test(h)) return 'srNo';
+  return null;
+}
+
 function buildRecords(rawRows) {
   if (!rawRows.length) return [];
   let hIdx = 0;
@@ -685,12 +733,12 @@ function buildRecords(rawRows) {
   }
   const hCells = rawRows[hIdx].values.map(normHeader);
   const colIdx = {};
-  hCells.forEach((h, i) => { if (COL_MAP[h]) colIdx[COL_MAP[h]] = i; });
+  hCells.forEach((h, i) => { const f = colField(h); if (f) colIdx[f] = i; });
   const records = [];
   for (let i = hIdx + 1; i < rawRows.length; i++) {
-    const { values, rowColor } = rawRows[i];
+    const { values, rowColor, rowNum } = rawRows[i];
     if (!values.length || values.every(v => !v)) continue;
-    const rec = { rowColor };
+    const rec = { rowColor, rowNum };
     Object.entries(colIdx).forEach(([field, ci]) => {
       rec[field] = ci < values.length ? String(values[ci] || '').trim() : '';
     });
@@ -722,10 +770,22 @@ let pendingMismatches = [];    // email mismatches across all 3 sheets vs All Co
 // HELPERS
 // ═══════════════════════════════════════════════════════════════
 
+const MONTHS = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
 function excelDateToJS(val) {
   if (!val) return null;
-  const s = String(val).trim();
+  // Tidy hand-typed dates: stray quotes, "25th", spaces around separators
+  // e.g. "25th- Nov-2025", "20 - July - 2026'", "7th April 2026", "26.06.2026"
+  const s = String(val).trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/(\d)(st|nd|rd|th)\b/gi, '$1')
+    .replace(/\s*([-\/.])\s*/g, '$1')
+    .trim();
   if (!s) return null;
+  const mk = (y, m, d) => {
+    if (y < 100) y += 2000;
+    const dt = new Date(y, m, d);
+    return (dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d) ? dt : null;
+  };
 
   // 1. Pure Excel serial number (digits only)
   if (/^\d+(\.\d+)?$/.test(s)) {
@@ -737,14 +797,17 @@ function excelDateToJS(val) {
     return null;
   }
 
-  // 2. DD-Mon-YYYY or DD/Mon/YYYY  e.g. "23-Jun-2026", "05/Jan/2025"
-  const m = s.match(/^(\d{1,2})[-\/]([A-Za-z]{3,})[-\/](\d{4})$/);
-  if (m) {
-    const d = new Date(`${m[2]} ${parseInt(m[1])}, ${m[3]}`);
-    if (!isNaN(d.getTime())) return d;
+  // 2. Day-first numbers: DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY (the sheets are filled in India)
+  let m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})$/);
+  if (m) return mk(+m[3], +m[2] - 1, +m[1]);
+
+  // 3. Day + month name + year: "23-Jun-2026", "05/Jan/2025", "7 April 2026", "31-Sept-2026"
+  m = s.match(/^(\d{1,2})[-\/. ]([A-Za-z]{3,})[-\/. ,]+(\d{4})$/);
+  if (m && MONTHS[m[2].slice(0, 3).toLowerCase()] !== undefined) {
+    return mk(+m[3], MONTHS[m[2].slice(0, 3).toLowerCase()], +m[1]);
   }
 
-  // 3. Fallback: let the browser try
+  // 4. Fallback: let the browser try
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
@@ -1178,7 +1241,8 @@ const STATUS_STYLE = {
   '#92D050': { kind: 'done',  bg: '#ECFCCB', fg: '#3F6212', fallback: 'Marked complete' },
   '#00B050': { kind: 'done',  bg: '#DCFCE7', fg: '#15803D', fallback: 'Processed' },
   '#FF0000': { kind: 'issue', bg: '#FEE2E2', fg: '#B91C1C', fallback: 'Not processed' },
-  '#4472C4': { kind: 'issue', bg: '#DBEAFE', fg: '#1D4ED8', fallback: 'No project code' }
+  '#4472C4': { kind: 'issue', bg: '#DBEAFE', fg: '#1D4ED8', fallback: 'No project code' },
+  '#00B0F0': { kind: 'issue', bg: '#E0F2FE', fg: '#0369A1', fallback: 'No project code' }
 };
 function rowStatus(r, sheet) {
   const col = (r.rowColor || '').toUpperCase();
@@ -2599,6 +2663,62 @@ function filteredWrapRows() {
     (wrapStatus === 'all' || x.st.kind === wrapStatus));
 }
 
+// ── Missing project code ─────────────────────────────────────────
+// Real codes always carry a run of 4+ digits, whatever their shape:
+//   "GRG Health26-001954", "GRG0626-27/C/1006", "25-076819-01", "New GRG Health26-104021".
+// Anything else — blank, "N/A", "NA", "-", "No code", "Yet to receive",
+// "Yet to be received", "Not shared", "Not yet shared"… — counts as missing.
+// Rows coloured with a "No project code" legend colour count too.
+// Rows flagged fake / fraud are left out: there is nothing for a team to fill.
+function hasRealCode(code) { return /\d{4,}/.test(code || ''); }
+function isMissingCode(x) {
+  if (x.st.kind === 'done') return false;
+  if (/fraud|fake/i.test(x.st.label)) return false;
+  return !hasRealCode(x.r.code) || /no project code/i.test(x.st.label);
+}
+// Only entries from 1 Jan 2026 up to the 1 Dec 2026 restructure go out for code
+// collection (from 1 Dec the Kyrios Studio sheets take over). Undated rows fall
+// back to the tab name: a 2026 tab that isn't December.
+const CODE_WINDOW_FROM  = new Date(2026, 0, 1);    // inclusive
+const CODE_WINDOW_UNTIL = new Date(2026, 11, 1);   // exclusive — the restructure
+const CODE_WINDOW_LABEL = '1 Jan – 30 Nov 2026';
+function inCodeYear(x) {
+  if (x.d) return x.d >= CODE_WINDOW_FROM && x.d < CODE_WINDOW_UNTIL;
+  const tab = x.r.tab || '';
+  return /\b(2026|26)\b/.test(tab) && !/\bdec/i.test(tab);
+}
+function missingCodeRows(dotClass) {
+  return getWrapRows()
+    .filter(isMissingCode)
+    .filter(inCodeYear)
+    .filter(x => !dotClass || x.sheet.dotClass === dotClass)
+    // Sheet → recruiter → date, so each recruiter gets one block of rows to chase codes for
+    .sort((a, b) => a.sheet.label.localeCompare(b.sheet.label)
+                 || (a.r.recruiter || '~').localeCompare(b.r.recruiter || '~', undefined, { sensitivity: 'base' })
+                 || (a.d ? a.d.getTime() : Infinity) - (b.d ? b.d.getTime() : Infinity));
+}
+function exportMissingCodes(dotClass) {
+  const list = missingCodeRows(dotClass);
+  const rows = [['Sheet','Team Lead','Recruiter','Team','Tab','Excel Row','Date','Client','Project / Study Name',
+                 'Code written now','Project Code (to fill)','First Name','Last Name','Email','Designation','Country',
+                 'Amount (USD)','Amount (Native Currency)','Study Type','Status','Comment']];
+  list.forEach(({ r, sheet, st }) => {
+    rows.push([sheet.label, sheet.lead || '', r.recruiter, r.team, r.tab, r.rowNum, r.date ? formatEntryDate(r.date) : '',
+      r.client, r.project, r.code, '', r.firstName, r.lastName, r.email, r.designation, r.country,
+      r.amountUSD, r.amountNative, r.studyType, st.label, r.comment]
+      .map(v => `"${String(v ?? '').replace(/"/g,'""')}"`));
+  });
+  const csv  = '\uFEFF' + rows.map(r => r.join(',')).join('\r\n');   // BOM so Excel keeps accents
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  const who  = dotClass ? datasets.find(d => d.dotClass === dotClass).label.replace(/\s+/g, '-') : 'all-old-sheets';
+  a.href = url;
+  a.download = `missing-project-code-${who}-${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+}
+
 function exportWrapUp() {
   const rows = [['Sheet','Status','Date','Age (days)','First Name','Last Name','Email','Designation','Country',
                  'Client','Project','Code','Amount (USD)','Amount (Native Currency)','Recruiter','Comment']];
@@ -2694,6 +2814,27 @@ function renderWrapUp() {
           </table>
         </div>
       </div>
+
+      ${(() => {
+        const miss = all.filter(isMissingCode).filter(inCodeYear);
+        const byRec = {};
+        miss.forEach(x => { const k = (x.r.recruiter || 'No recruiter named').trim(); byRec[k] = (byRec[k] || 0) + 1; });
+        const recTop = Object.entries(byRec).sort((a, b) => b[1] - a[1]);
+        const per  = legacy.map(d => ({ d, n: miss.filter(x => x.sheet === d).length }));
+        return `<div class="dash-card-full">
+          <div class="dash-title">🏷️ Missing project code · ${CODE_WINDOW_LABEL} · ${miss.length.toLocaleString()} rows</div>
+          <div class="dash-subtitle">Unprocessed rows whose Code is blank or a note instead of a code (“N/A”, “No code”, “Yet to receive”, “Not shared”, “-”…), plus rows coloured “No project code”. Rows flagged fake / fraud are left out.
+            Only entries dated ${CODE_WINDOW_LABEL} (up to the 1 Dec restructure). Each download is sorted by recruiter and gives the tab and Excel row number with every detail, so recruiters can chase the code and fill it straight into the sheet.</div>
+          ${recTop.length ? `<div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;line-height:1.8">By recruiter: ${recTop.slice(0, 12).map(([k, n]) => `<strong style="color:var(--navy)">${esc(k)}</strong> ${n}`).join(' · ')}${recTop.length > 12 ? ` · +${recTop.length - 12} more` : ''}</div>` : ''}
+          ${miss.length === 0
+            ? `<div style="color:var(--green);font-weight:600;font-size:13.5px">✅ Every unprocessed row from ${CODE_WINDOW_LABEL} in the old sheets has a project code.</div>`
+            : `<div style="display:flex;gap:10px;flex-wrap:wrap">
+                ${per.filter(p => p.n > 0).map(p => `<button class="btn-dl amber" onclick="exportMissingCodes('${esc(p.d.dotClass)}')">
+                  <span class="sheet-dot ${esc(p.d.dotClass)}"></span> ⬇️ ${esc(p.d.label)}${p.d.lead ? ' · ' + esc(p.d.lead) : ''} (${p.n.toLocaleString()})</button>`).join('')}
+                <button class="btn-dl green" onclick="exportMissingCodes()">⬇️ All old sheets (${miss.length.toLocaleString()})</button>
+              </div>`}
+        </div>`;
+      })()}
 
       <div class="fbar">
         <div class="fgroup">
