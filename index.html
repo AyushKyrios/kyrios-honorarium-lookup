@@ -131,6 +131,8 @@
     .sheet-dot.aamir { background:#4A6CF0; }
     .sheet-dot.ajay  { background:#15803D; }
     .sheet-dot.em    { background:#6D28D9; }
+    .sheet-dot.studio1 { background:#D97706; }
+    .sheet-dot.studio2 { background:#0891B2; }
     .sheet-count { font-family:var(--mono); font-size:11px; color:var(--muted); font-weight:600; }
 
     /* ── Colour legend ── */
@@ -375,10 +377,42 @@ window.APP_CONFIG = {
   clientId: "eb343397-6cd8-4c74-90a8-6510fa0d1cdc",
   tenantId: "41556e9d-6b02-4dc9-a58b-dbcb44befa81",
 
+  // New sheets (Panel Operations, PanelHealthStudio site) first, then the
+  // three old team sheets (Kyrios Global Community DATA site) being wrapped up.
   sheets: [
+    {
+      label:    "Kyrios Studio One",
+      dotClass: "studio1",
+      color:    "#D97706",
+      lead:     "Deepak Srinivas",
+      driveId:  "b!08Z_4vQ6qUSpcY5UCQVkKIgx3oR6St9Cmbc99AWo0YT2VoVtttjRTb_UcxiXNr8E",
+      itemId:   "017NWOSYOGN65J52ULFJFKY425XQUGZMZW",
+      legend: [
+        { color: "#00B050", label: "Honorarium processed" },
+        { color: "#92D050", label: "Honorarium processed" },
+        { color: "#FF0000", label: "Not processed / project code missing" },
+        { color: null,      label: "Yet to process" }
+      ]
+    },
+    {
+      label:    "Kyrios Studio Two",
+      dotClass: "studio2",
+      color:    "#0891B2",
+      lead:     "Ajay Gupta",
+      driveId:  "b!08Z_4vQ6qUSpcY5UCQVkKIgx3oR6St9Cmbc99AWo0YT2VoVtttjRTb_UcxiXNr8E",
+      itemId:   "017NWOSYPGHX36ZGSZZ5FKKKBNSMJLX4KE",
+      legend: [
+        { color: "#00B050", label: "Honorarium processed" },
+        { color: "#92D050", label: "Honorarium processed" },
+        { color: "#FF0000", label: "Not processed / project code missing" },
+        { color: null,      label: "Yet to process" }
+      ]
+    },
     {
       label:    "Team Aamir",
       dotClass: "aamir",
+      color:    "#4A6CF0",
+      legacy:   true,   // old team sheet — being wrapped up
       driveId:  "b!8SpAeFIIEUuEuyguwRIZ_nA8wWubwvZKnB9xyFGd-jOTpqk5hxDcRZ4f9x7xM9dZ",
       itemId:   "01W3GTJBOMLWIJE3N3KFFKMXT6D4YAZIVT",
       legend: [
@@ -391,6 +425,8 @@ window.APP_CONFIG = {
     {
       label:    "Team Ajay",
       dotClass: "ajay",
+      color:    "#15803D",
+      legacy:   true,   // old team sheet — being wrapped up
       driveId:  "b!8SpAeFIIEUuEuyguwRIZ_nA8wWubwvZKnB9xyFGd-jOTpqk5hxDcRZ4f9x7xM9dZ",
       itemId:   "01W3GTJBPNYMOLKXFYMFF3HWI46QAB6HIG",
       legend: [
@@ -403,6 +439,8 @@ window.APP_CONFIG = {
     {
       label:    "EM Gurgaon",
       dotClass: "em",
+      color:    "#6D28D9",
+      legacy:   true,   // old team sheet — being wrapped up
       driveId:  "b!8SpAeFIIEUuEuyguwRIZ_nA8wWubwvZKnB9xyFGd-jOTpqk5hxDcRZ4f9x7xM9dZ",
       itemId:   "01W3GTJBNYAW2N74TASRAJS3FQVLHTF77N",
       legend: [
@@ -423,7 +461,7 @@ window.APP_CONFIG = {
     </div>
     <div>
       <h1 class="header-title">Kyrios Honorarium Lookup</h1>
-      <div class="header-sub">Team Aamir · Team Ajay · EM Gurgaon</div>
+      <div class="header-sub" id="header-sub">Kyrios Studio One · Kyrios Studio Two · old team sheets</div>
     </div>
   </div>
   <div id="header-right"></div>
@@ -624,17 +662,28 @@ const COL_MAP = {
   "country":                   "country",
   "recruiter name":            "recruiter",
   "study type":                "studyType",
-  "comment":                   "comment"
+  "comment":                   "comment",
+  // Columns added in the Kyrios Studio sheets
+  "pid":                                  "pid",
+  "team":                                 "team",
+  "mode of payment":                      "paymentMode",
+  "fieldtruth topic":                     "ftTopic",
+  "fieldtruth amount in usd":             "ftAmountUSD",
+  "fieldtruth amount in native currency": "ftAmountNative",
+  "fieldtruth - date of completion":      "ftDate"
 };
+
+// Lower-case and collapse whitespace (incl. line breaks inside wrapped header cells)
+function normHeader(c) { return String(c).replace(/\s+/g, ' ').trim().toLowerCase(); }
 
 function buildRecords(rawRows) {
   if (!rawRows.length) return [];
   let hIdx = 0;
   for (let i = 0; i < Math.min(12, rawRows.length); i++) {
-    const cells = rawRows[i].values.map(c => String(c).trim().toLowerCase());
+    const cells = rawRows[i].values.map(normHeader);
     if (HEADER_SIGNALS.filter(s => cells.includes(s)).length >= 2) { hIdx = i; break; }
   }
-  const hCells = rawRows[hIdx].values.map(c => String(c).trim().toLowerCase());
+  const hCells = rawRows[hIdx].values.map(normHeader);
   const colIdx = {};
   hCells.forEach((h, i) => { if (COL_MAP[h]) colIdx[COL_MAP[h]] = i; });
   const records = [];
@@ -646,6 +695,8 @@ function buildRecords(rawRows) {
       rec[field] = ci < values.length ? String(values[ci] || '').trim() : '';
     });
     if (!rec.firstName && !rec.email) continue;
+    // Template sample row in the Studio sheets ("EXAMPLE ROW - delete before use")
+    if (/^example row\b/i.test(rec.comment || '')) continue;
     // Normalise country spelling variants
     if (rec.country) rec.country = normalizeCountry(rec.country);
     records.push(rec);
@@ -659,7 +710,7 @@ function buildRecords(rawRows) {
 
 let datasets    = [];
 let loaded      = false;
-let currentView = 'search';   // 'search' | 'dashboard' | 'duplicates' | 'bulk'
+let currentView = 'search';   // 'search' | 'dashboard' | 'duplicates' | 'bulk' | 'wrapup'
 let dupFilter   = 'all';      // 'all' | 'within' | 'cross'
 const charts    = {};         // Chart.js instances keyed by id
 let pidLookup         = null;  // email → {pid, memberId, country, firstName, lastName} from All Country Report
@@ -892,7 +943,7 @@ function findDuplicates() {
 
 function getDashboardData() {
   const sheetTotals = datasets.map(d => ({
-    label: d.label, dotClass: d.dotClass, count: d.records.length
+    label: d.label, dotClass: d.dotClass, color: d.color, count: d.records.length
   }));
 
   // Per-email aggregation (for top100, loyalty, totals)
@@ -1071,6 +1122,7 @@ function renderTabNav() {
       <button class="tab-btn ${currentView==='dashboard' ?'active':''}" onclick="switchView('dashboard')">Dashboard</button>
       <button class="tab-btn ${currentView==='duplicates'?'active':''}" onclick="switchView('duplicates')">Duplicates</button>
       <button class="tab-btn ${currentView==='bulk'      ?'active':''}" onclick="switchView('bulk')">Bulk Export</button>
+      <button class="tab-btn ${currentView==='wrapup'    ?'active':''}" onclick="switchView('wrapup')">Wrap-up (old sheets)</button>
     </nav>`;
 }
 
@@ -1086,6 +1138,7 @@ function renderView() {
   else if (currentView === 'dashboard')  renderDashboard();
   else if (currentView === 'duplicates') renderDuplicates();
   else if (currentView === 'bulk')       renderBulkExport();
+  else if (currentView === 'wrapup')     renderWrapUp();
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1095,7 +1148,7 @@ function renderView() {
 function renderSearchPage() {
   document.getElementById('root').innerHTML = `
     <div class="page">
-      ${hero('Search', 'Look up any respondent’s honorarium', 'Search by name, email, project code or project name across all three honorarium sheets — with the processing status colour of every row.', ['Team Aamir','Team Ajay','EM Gurgaon'])}
+      ${hero('Search', 'Look up any respondent’s honorarium', 'Search by name, email, project code or project name across the two Studio sheets and the three old team sheets — with the processing status colour of every row.', CFG.sheets.map(s => s.label))}
       <div class="search-card">
         <div class="search-label">Search respondents</div>
         <input
@@ -1111,7 +1164,7 @@ function renderSearchPage() {
         </div>
       </div>
       <div id="results-area">
-        ${loaded ? '<div class="state-msg">Start typing to search across all three sheets</div>'
+        ${loaded ? '<div class="state-msg">Start typing to search across all sheets</div>'
                  : '<div class="loading-full"><span class="spinner"></span> Downloading and reading sheets…</div>'}
       </div>
     </div>`;  if (loaded) renderResults(searchQuery);
@@ -1167,7 +1220,7 @@ function renderResults(query) {
     area.innerHTML = `<div class="empty-state">
       <div class="es-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></div>
       <b>Start typing to search</b>
-      <span>Results from all three sheets are grouped by respondent, newest entry first.</span>
+      <span>Results from all sheets are grouped by respondent, newest entry first.</span>
     </div>`;
     return;
   }
@@ -1271,7 +1324,10 @@ function renderPersonCard(g, q) {
         <thead><tr><th>Date</th><th>Project</th><th>Code</th><th>Team</th><th>Recruiter</th><th style="text-align:right">USD</th><th style="text-align:right">Native</th><th>Status</th></tr></thead>
         <tbody>
         ${g.items.map(({ r, sheet, st }) => {
-          const comment = r.comment && r.comment.toLowerCase() !== 'none' ? r.comment : '';
+          const ft = (r.ftAmountUSD || r.ftAmountNative)
+            ? `FieldTruth${r.ftTopic ? ' – ' + r.ftTopic : ''}: ${[r.ftAmountUSD && '$' + r.ftAmountUSD, r.ftAmountNative].filter(Boolean).join(' / ')}${r.ftDate ? ' (' + formatEntryDate(r.ftDate) + ')' : ''}`
+            : '';
+          const comment = [r.comment && r.comment.toLowerCase() !== 'none' ? r.comment : '', ft].filter(Boolean).join(' · ');
           return `<tr>
             <td data-l="Date" class="nowrap">${r.date ? esc(formatEntryDate(r.date)) : '—'}</td>
             <td data-l="Project"><span>${hl(r.project || r.client || '—', q)}${r.studyType ? `<div class="sub">${esc(r.studyType)}</div>` : ''}</span></td>
@@ -1305,7 +1361,7 @@ function renderDashboard() {
 
   document.getElementById('root').innerHTML = `
     <div class="page">
-      ${hero('Dashboard', 'Honorarium overview', 'Totals, monthly spend, team averages, specialities and countries across every entry in the three sheets.', ['Spend','Teams','Specialities','Countries'])}
+      ${hero('Dashboard', 'Honorarium overview', 'Totals, monthly spend, team averages, specialities and countries across every entry in all sheets.', ['Spend','Teams','Specialities','Countries'])}
 
       <!-- KPI Cards -->
       <div class="kpi-row" style="grid-template-columns:repeat(5,1fr)">
@@ -1383,7 +1439,7 @@ function renderDashboard() {
         <!-- Horizontal bar chart -->
         <div class="dash-card">
           <div class="dash-title">🩺 Top 20 Specialities by Unique HCPs</div>
-          <div class="dash-subtitle">Ranked by number of distinct respondents across all 3 sheets</div>
+          <div class="dash-subtitle">Ranked by number of distinct respondents across all sheets</div>
           ${top20Specialities.length === 0
             ? '<div class="state-msg">No designation data found</div>'
             : '<div class="chart-wrap" style="height:480px"><canvas id="chart-spec"></canvas></div>'}
@@ -1424,7 +1480,7 @@ function renderDashboard() {
       <div class="dash-row" style="align-items:start;margin-bottom:20px">
         <div class="dash-card">
           <div class="dash-title">🌍 Top 20 Countries by Entries</div>
-          <div class="dash-subtitle">Countries with the highest number of honorarium entries across all 3 sheets</div>
+          <div class="dash-subtitle">Countries with the highest number of honorarium entries across all sheets</div>
           ${top20Countries.length === 0
             ? '<div class="state-msg">No country data found</div>'
             : '<div class="chart-wrap" style="height:480px"><canvas id="chart-countries"></canvas></div>'}
@@ -1507,7 +1563,7 @@ function renderDashboard() {
       type: 'doughnut',
       data: {
         labels: sheetTotals.map(s => s.label),
-        datasets: [{ data: sheetTotals.map(s => s.count), backgroundColor: ['#4A6CF0','#15803D','#6D28D9'], borderWidth: 3, borderColor: '#fff' }]
+        datasets: [{ data: sheetTotals.map(s => s.count), backgroundColor: datasets.map(d => d.color || '#94A3B8'), borderWidth: 3, borderColor: '#fff' }]
       },
       options: {
         responsive: true, maintainAspectRatio: false, cutout: '60%',
@@ -1540,11 +1596,7 @@ function renderDashboard() {
   if (teamAvgMonths.length > 0) {
     const ctx = document.getElementById('chart-teamavg')?.getContext('2d');
     if (ctx) {
-      const teams = [
-        { key: 'aamir', label: 'Team Aamir', color: '#4A6CF0' },
-        { key: 'ajay',  label: 'Team Ajay',  color: '#15803D' },
-        { key: 'em',    label: 'EM Gurgaon', color: '#6D28D9' }
-      ];
+      const teams = datasets.map(d => ({ key: d.dotClass, label: d.label, color: d.color || '#94A3B8' }));
       charts['teamavg'] = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -2342,7 +2394,7 @@ function renderMismatchReview() {
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
         <div>
           <div style="font-size:14px;font-weight:700;color:#b45309">
-            ⚠️ ${total} email mismatch${total !== 1 ? 'es' : ''} across all 3 sheets
+            ⚠️ ${total} email mismatch${total !== 1 ? 'es' : ''} across all sheets
           </div>
           <div style="font-size:12px;color:#888;margin-top:3px">
             ${approved.length > 0 ? `<span style="color:#16a34a">${approved.length} approved ·</span> ` : ''}
@@ -2458,7 +2510,7 @@ function renderBulkExport() {
         <div class="bulk-step-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <div>
             <span class="bulk-step-num">2</span>
-            Email Verification — all 3 sheets vs Kyrios
+            Email Verification — all sheets vs Kyrios
           </div>
           ${mismatchPending > 0
             ? `<span style="font-size:12px;color:#b45309;font-weight:600">⚠️ ${mismatchPending} unresolved</span>`
@@ -2467,7 +2519,7 @@ function renderBulkExport() {
             : `<span style="font-size:12px;color:#16a34a">✅ No mismatches</span>`}
         </div>
         <div style="font-size:12px;color:#888;margin-bottom:10px">
-          Matches panelist names across all 3 honorarium sheets against the All Country Report.
+          Matches panelist names across all honorarium sheets against the All Country Report.
           Where the same person has a different email, you can approve updating it to the Kyrios-registered email.
         </div>
         <div id="email-mismatch-area"></div>
@@ -2510,6 +2562,180 @@ function renderBulkExport() {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// WRAP-UP — what is still unpaid in the old (legacy) team sheets
+// ═══════════════════════════════════════════════════════════════
+// Lists every row in a sheet marked `legacy: true` that is not green.
+// White rows = yet to process. Any other colour = needs attention, shown with
+// that sheet's own legend label (e.g. EM Gurgaon red = fake / fraud, which may
+// never be paid), so the two are kept apart and never added together.
+
+let wrapSheet  = 'all';   // 'all' | dotClass of a legacy sheet
+let wrapStatus = 'all';   // 'all' | 'pending' | 'issue'
+
+function getWrapRows() {
+  const today = new Date();
+  const rows = [];
+  datasets.filter(d => d.legacy).forEach(sheet => {
+    sheet.records.forEach(r => {
+      const st = rowStatus(r, sheet);
+      if (st.kind === 'done') return;
+      const d = excelDateToJS(r.date);
+      rows.push({ r, sheet, st, d, age: d ? Math.floor((today - d) / 86400000) : null });
+    });
+  });
+  // Oldest first; undated rows last
+  rows.sort((a, b) => (a.d ? a.d.getTime() : Infinity) - (b.d ? b.d.getTime() : Infinity));
+  return rows;
+}
+
+function setWrapFilter(kind, val) {
+  if (kind === 'sheet') wrapSheet = val; else wrapStatus = val;
+  renderWrapUp();
+}
+
+function filteredWrapRows() {
+  return getWrapRows().filter(x =>
+    (wrapSheet === 'all' || x.sheet.dotClass === wrapSheet) &&
+    (wrapStatus === 'all' || x.st.kind === wrapStatus));
+}
+
+function exportWrapUp() {
+  const rows = [['Sheet','Status','Date','Age (days)','First Name','Last Name','Email','Designation','Country',
+                 'Client','Project','Code','Amount (USD)','Amount (Native Currency)','Recruiter','Comment']];
+  filteredWrapRows().forEach(({ r, sheet, st, age }) => {
+    rows.push([sheet.label, st.label, r.date ? formatEntryDate(r.date) : '', age ?? '',
+      r.firstName, r.lastName, r.email, r.designation, r.country,
+      r.client, r.project, r.code, r.amountUSD, r.amountNative, r.recruiter, r.comment]
+      .map(v => `"${String(v ?? '').replace(/"/g,'""')}"`));
+  });
+  const csv  = rows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url;
+  a.download = `kyrios-old-sheets-unpaid-${wrapSheet}-${wrapStatus}-${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+}
+
+function renderWrapUp() {
+  const legacy = datasets.filter(d => d.legacy);
+  const root = document.getElementById('root');
+  const head = hero('Wrap-up', 'Close out the old team sheets',
+    'Everything in the old team sheets that hasn’t been processed yet: white rows still to process, and coloured rows that need a decision. Clear these, then everyone moves to the Kyrios Studio sheets.',
+    legacy.map(d => d.label));
+
+  if (!loaded) {
+    root.innerHTML = `<div class="page">${head}<div class="loading-full"><span class="spinner"></span> Downloading and reading sheets…</div></div>`;
+    return;
+  }
+
+  const all   = getWrapRows();
+  const shown = all.filter(x =>
+    (wrapSheet === 'all' || x.sheet.dotClass === wrapSheet) &&
+    (wrapStatus === 'all' || x.st.kind === wrapStatus));
+  const usd   = list => list.reduce((s, x) => s + parseUSD(x.r.amountUSD), 0);
+  const pend  = all.filter(x => x.st.kind === 'pending');
+  const iss   = all.filter(x => x.st.kind === 'issue');
+  const errors = legacy.filter(d => d.error);
+
+  // Per-sheet breakdown, with each non-green colour listed under its own legend label
+  const sheetRows = legacy.map(sheet => {
+    const mine  = all.filter(x => x.sheet === sheet);
+    const p     = mine.filter(x => x.st.kind === 'pending');
+    const byLbl = {};
+    mine.filter(x => x.st.kind === 'issue').forEach(x => {
+      const k = x.st.label;
+      if (!byLbl[k]) byLbl[k] = { n: 0, usd: 0, bg: x.st.bg, fg: x.st.fg, sw: x.st.swatch };
+      byLbl[k].n++; byLbl[k].usd += parseUSD(x.r.amountUSD);
+    });
+    const done   = sheet.records.length - mine.length;
+    const pct    = sheet.records.length ? Math.round(done / sheet.records.length * 100) : 0;
+    const oldest = p.find(x => x.d);
+    return `<tr>
+      <td class="nowrap"><span class="sheet-dot ${esc(sheet.dotClass)}"></span> <strong>${esc(sheet.label)}</strong>
+        ${sheet.error ? `<div style="color:var(--red);font-size:12px">${esc(sheet.error)}</div>` : ''}</td>
+      <td><strong>${p.length.toLocaleString()}</strong> · ${fmtUSD(usd(p))}
+        ${oldest ? `<div style="font-size:11.5px;color:var(--muted)">oldest ${esc(formatEntryDate(oldest.r.date))} (${oldest.age} days)</div>` : ''}</td>
+      <td>${Object.keys(byLbl).length
+        ? Object.entries(byLbl).map(([l, v]) => `<div style="margin:2px 0"><span class="spill" style="background:${v.bg};color:${v.fg}"><i style="background:${esc(v.sw)}"></i>${esc(l)}</span> <strong>${v.n}</strong> · ${fmtUSD(v.usd)}</div>`).join('')
+        : '<span style="color:var(--muted)">—</span>'}</td>
+      <td>${done.toLocaleString()} of ${sheet.records.length.toLocaleString()} <span style="color:var(--muted)">(${pct}%)</span></td>
+    </tr>`;
+  }).join('');
+
+  const chip = (kind, val, label, n, dot) => {
+    const active = (kind === 'sheet' ? wrapSheet : wrapStatus) === val;
+    return `<button class="fchip ${active ? 'active' : ''}" onclick="setWrapFilter('${kind}','${val}')">
+      ${dot ? `<span class="sheet-dot ${dot}"></span>` : ''}${label}<span class="fchip-n">${n}</span></button>`;
+  };
+  const sheetN  = dc => all.filter(x => x.sheet.dotClass === dc).length;
+  const LIMIT   = 500;
+
+  root.innerHTML = `
+    <div class="page">
+      ${head}
+      ${errors.map(d => `<div class="error-msg"><b>${esc(d.label)}:</b> ${esc(d.error)}</div>`).join('')}
+
+      <div class="sr-summary">
+        <div class="sr-stat" style="--c:var(--gold)"><div class="n">${pend.length.toLocaleString()}</div><div class="l">Yet to process (white)</div></div>
+        <div class="sr-stat" style="--c:var(--gold)"><div class="n">${fmtUSD(usd(pend))}</div><div class="l">USD yet to process</div></div>
+        <div class="sr-stat" style="--c:var(--red)"><div class="n" style="color:var(--red)">${iss.length.toLocaleString()}</div><div class="l">Needs attention (coloured)</div></div>
+        <div class="sr-stat" style="--c:var(--red)"><div class="n" style="color:var(--red)">${fmtUSD(usd(iss))}</div><div class="l">USD needing attention</div></div>
+      </div>
+
+      <div class="dash-card-full">
+        <div class="dash-title">Where each old sheet stands</div>
+        <div class="dash-subtitle">“Needs attention” is split by each sheet’s own colour meaning. EM Gurgaon red means fake / fraud / not in Kyrios, which may never be paid, so it is not added to “yet to process”.</div>
+        <div style="overflow-x:auto">
+          <table class="top10-table">
+            <thead><tr><th>Sheet</th><th>Yet to process</th><th>Needs attention</th><th>Processed</th></tr></thead>
+            <tbody>${sheetRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="fbar">
+        <div class="fgroup">
+          ${chip('sheet', 'all', 'All old sheets', all.length)}
+          ${legacy.map(d => chip('sheet', d.dotClass, esc(d.label), sheetN(d.dotClass), d.dotClass)).join('')}
+        </div>
+        <div class="fgroup">
+          ${chip('status', 'all', 'Any status', all.length)}
+          ${chip('status', 'pending', 'Yet to process', pend.length)}
+          ${chip('status', 'issue', 'Needs attention', iss.length)}
+          ${shown.length ? `<button class="btn-dl green" style="margin-left:6px" onclick="exportWrapUp()">⬇️ Export these ${shown.length.toLocaleString()} rows (CSV)</button>` : ''}
+        </div>
+      </div>
+
+      ${shown.length === 0
+        ? `<div class="empty-state"><b>${all.length ? 'Nothing matches these filters' : 'Nothing left — every row in the old sheets is processed 🎉'}</b>
+             <span>${all.length ? 'Switch a filter back to “All” to see everything.' : 'The old team sheets can be retired.'}</span></div>`
+        : `<div class="pcard"><div class="ptable-wrap"><table class="ptable">
+            <thead><tr><th>Date</th><th style="text-align:right">Age</th><th>Respondent</th><th>Project</th><th>Code</th><th>Sheet</th><th>Recruiter</th><th style="text-align:right">USD</th><th style="text-align:right">Native</th><th>Status</th></tr></thead>
+            <tbody>
+            ${shown.slice(0, LIMIT).map(({ r, sheet, st, age }) => {
+              const name = [r.firstName, r.lastName].filter(Boolean).join(' ');
+              const comment = r.comment && r.comment.toLowerCase() !== 'none' ? r.comment : '';
+              return `<tr>
+                <td data-l="Date" class="nowrap">${r.date ? esc(formatEntryDate(r.date)) : '—'}</td>
+                <td data-l="Age" class="num">${age != null ? age + 'd' : '—'}</td>
+                <td data-l="Respondent"><span>${esc(name || '—')}<div class="sub">${esc(r.email || 'no email')}</div></span></td>
+                <td data-l="Project">${esc(r.project || r.client || '—')}</td>
+                <td data-l="Code" class="mono">${esc(r.code || '—')}</td>
+                <td data-l="Sheet" class="nowrap"><span><span class="sheet-dot ${esc(sheet.dotClass)}"></span> ${esc(sheet.label)}</span></td>
+                <td data-l="Recruiter">${esc(r.recruiter || '—')}</td>
+                <td data-l="USD" class="num">${r.amountUSD ? '$' + esc(r.amountUSD) : '—'}</td>
+                <td data-l="Native" class="num muted">${esc(r.amountNative || '—')}</td>
+                <td data-l="Status"><span class="spill" style="background:${st.bg};color:${st.fg}"><i style="background:${esc(st.swatch)}"></i>${esc(st.label)}</span></td>
+              </tr>${comment ? `<tr class="crow"><td colspan="10"><span class="cnote">${esc(comment)}</span></td></tr>` : ''}`;
+            }).join('')}
+            </tbody></table></div></div>
+           ${shown.length > LIMIT ? `<div class="state-msg">Showing the oldest ${LIMIT} of ${shown.length.toLocaleString()} rows. Export the CSV for the full list.</div>` : ''}`}
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
 // SHARED RENDER HELPERS
 // ═══════════════════════════════════════════════════════════════
 
@@ -2542,7 +2768,7 @@ function renderLogin() {
       <div class="login-card">
         <div class="login-icon">🔎</div>
         <h2>Sign in to continue</h2>
-        <p>Search respondent honorariums across Team Aamir, Team Ajay and EM Gurgaon sheets. Sign in with your GRG Microsoft account to continue.</p>
+        <p>Search respondent honorariums across the Kyrios Studio One and Studio Two sheets, plus the old Team Aamir, Team Ajay and EM Gurgaon sheets. Sign in with your GRG Microsoft account to continue.</p>
         <button class="btn-login" onclick="login()">⊞&nbsp;&nbsp;Sign in with Microsoft</button>
       </div>
     </div>`;
