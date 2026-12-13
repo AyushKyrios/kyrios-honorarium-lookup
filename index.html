@@ -1319,7 +1319,7 @@ function renderDashboard() {
         </div>
         <div class="kpi-card" style="--c:#6D28D9">
           <div class="kpi-value" style="color:#6D28D9">$${Math.round(totalUSD).toLocaleString()}</div>
-          <div class="kpi-label">Total USD Paid · avg $${avgPerEntry}/entry</div>
+          <div class="kpi-label">Total USD Logged (all statuses) · avg $${avgPerEntry}/entry</div>
         </div>
         <div class="kpi-card" style="--c:#00b050">
           <div class="kpi-value" style="color:#00b050">${sentCount.toLocaleString()}</div>
@@ -1371,7 +1371,7 @@ function renderDashboard() {
         </div>
         <div class="dash-card">
           <div class="dash-title">📈 Avg USD per Entry — Monthly Trend</div>
-          <div class="dash-subtitle">How the average honorarium paid per study has shifted over time</div>
+          <div class="dash-subtitle">How the average honorarium per entry (all statuses) has shifted over time</div>
           ${avgTrend.length === 0
             ? '<div class="state-msg" style="padding:60px 0">Date data not available</div>'
             : '<div class="chart-wrap"><canvas id="chart-avgtrend"></canvas></div>'}
